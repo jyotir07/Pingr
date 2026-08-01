@@ -30,7 +30,8 @@ foreach ($target in $targets) {
         Write-Host "OK   $target -> 400"
     }
     else {
-        Write-Host "FAIL $target -> $($status ?? 'no response') (expected 400)"
+        if ($null -eq $status) { $status = 'no response' }
+        Write-Host "FAIL $target -> $status (expected 400)"
         $failed++
     }
 }
