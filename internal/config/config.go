@@ -1,6 +1,7 @@
 package config
 
 import (
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -10,21 +11,40 @@ import (
 // Config is loaded from environment variables for both binaries. In dev
 // (PINGR_ENV=dev) it points at two local workers and no external stores.
 type Config struct {
-	Env          string
-	Port         string
-	Region       string
-	Workers      []string
-	ProbeTimeout time.Duration
+	Env             string
+	Port            string
+	Region          string
+	Workers         []string
+	ProbeTimeout    time.Duration
+	AllowedOrigins  []string
+	AllowedOriginPatterns []string
 }
 
 func Load() Config {
+	origins := splitList(getenv("PINGR_ALLOWED_ORIGINS", "http://localhost:3000,https://pingr.dev"))
 	return Config{
-		Env:          getenv("PINGR_ENV", "dev"),
-		Port:         getenv("PINGR_PORT", "8080"),
-		Region:       getenv("PINGR_REGION", "local"),
-		Workers:      splitList(getenv("WORKER_HOSTS", "http://localhost:8081,http://localhost:8082")),
-		ProbeTimeout: time.Duration(getenvInt("PINGR_PROBE_TIMEOUT_MS", 8000)) * time.Millisecond,
+		Env:                  getenv("PINGR_ENV", "dev"),
+		Port:                 getenv("PINGR_PORT", "8080"),
+		Region:               getenv("PINGR_REGION", "local"),
+		Workers:              splitList(getenv("WORKER_HOSTS", "http://localhost:8081,http://localhost:8082")),
+		ProbeTimeout:         time.Duration(getenvInt("PINGR_PROBE_TIMEOUT_MS", 8000)) * time.Millisecond,
+		AllowedOrigins:       origins,
+		AllowedOriginPatterns: originPatterns(origins),
 	}
+}
+
+// originPatterns returns both the host and the full origin form of each
+// allowed origin, matching how websocket.Accept's OriginPatterns are matched.
+func originPatterns(origins []string) []string {
+	var patterns []string
+	for _, o := range origins {
+		u, err := url.Parse(o)
+		if err != nil {
+			continue
+		}
+		patterns = append(patterns, u.Hostname(), o)
+	}
+	return patterns
 }
 
 func getenv(key, def string) string {
