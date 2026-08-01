@@ -33,17 +33,22 @@ type Aggregate struct {
 }
 
 // fanout sends the probe to every worker in parallel, bounded by the per-call
-// timeout. A worker that is unreachable or returns garbage is recorded as a
-// failed result rather than failing the whole probe, so one slow region never
-// blocks aggregation.
-func fanout(ctx context.Context, workers []string, target string, timeout time.Duration) ([]probe.Result, Aggregate) {
+// timeout. onResult is invoked (concurrently) as each worker reports so
+// results can stream to subscribers as they land. A worker that is
+// unreachable or returns garbage is recorded as a failed result rather than
+// failing the whole probe, so one slow region never blocks aggregation.
+func fanout(ctx context.Context, workers []string, target string, timeout time.Duration, onResult func(probe.Result)) ([]probe.Result, Aggregate) {
 	results := make([]probe.Result, len(workers))
 
 	g, gctx := errgroup.WithContext(ctx)
 	for i, w := range workers {
 		i, w := i, w
 		g.Go(func() error {
-			results[i] = callWorker(gctx, w, target, timeout)
+			res := callWorker(gctx, w, target, timeout)
+			results[i] = res
+			if onResult != nil {
+				onResult(res)
+			}
 			return nil
 		})
 	}
