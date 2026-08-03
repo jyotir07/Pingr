@@ -37,8 +37,14 @@ func newTestServer(workers []string) *httptest.Server {
 		Workers:               workers,
 		AllowedOrigins:        []string{"http://localhost:3000"},
 		AllowedOriginPatterns: []string{"localhost", "http://localhost:3000"},
+		LimitRPM:              600, // 10 tokens/s so tests never trip the bucket
+		Burst:                 10,
 	}
-	return httptest.NewServer(New(cfg).handler())
+	s, err := New(cfg)
+	if err != nil {
+		panic(err)
+	}
+	return httptest.NewServer(s.handler())
 }
 
 func TestProbeStreamsResultsOverWS(t *testing.T) {
@@ -217,5 +223,89 @@ func TestSSRFRejectedBeforeProbe(t *testing.T) {
 	}
 	if e.Error.Code != "ssrf_blocked" {
 		t.Errorf("error code = %q, want ssrf_blocked", e.Error.Code)
+	}
+}
+
+func TestHistoryEndpointReturnsPersistedChecks(t *testing.T) {
+	w := fakeWorker("iad", 0)
+	defer w.Close()
+
+	ts := newTestServer([]string{w.URL})
+	defer ts.Close()
+
+	resp, err := http.Post(ts.URL+"/api/probe", "application/json", strings.NewReader(`{"url":"https://example.com"}`))
+	if err != nil {
+		t.Fatalf("POST /api/probe: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("probe status = %d, want 200", resp.StatusCode)
+	}
+
+	// Persistence runs after the WS done message, so poll until it lands.
+	deadline := time.Now().Add(3 * time.Second)
+	var got History
+	for time.Now().Before(deadline) {
+		resp, err := http.Get(ts.URL + "/api/history?url=https://example.com&window=24h")
+		if err != nil {
+			t.Fatalf("GET /api/history: %v", err)
+		}
+		var h History
+		decodeErr := json.NewDecoder(resp.Body).Decode(&h)
+		resp.Body.Close()
+		if decodeErr == nil && h.Checks > 0 {
+			got = h
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	if got.Checks == 0 {
+		t.Fatal("history never showed the persisted check")
+	}
+	if got.URL != "https://example.com" || got.Window != "24h" {
+		t.Errorf("history url/window = %q/%q, want https://example.com/24h", got.URL, got.Window)
+	}
+	if len(got.Regions) != 1 || got.Regions[0].Region != "iad" {
+		t.Fatalf("regions = %+v, want a single iad rollup", got.Regions)
+	}
+	rs := got.Regions[0]
+	if rs.Checks != 1 || rs.OK != 1 || rs.UptimePct != 100 {
+		t.Errorf("iad rollup = %d/%d/%.2f, want 1/1/100", rs.Checks, rs.OK, rs.UptimePct)
+	}
+	if rs.P50Ms != 100 || rs.P95Ms != 100 || rs.P99Ms != 100 {
+		t.Errorf("iad percentiles = %d/%d/%d, want 100/100/100", rs.P50Ms, rs.P95Ms, rs.P99Ms)
+	}
+}
+
+func TestHistoryRejectsBadWindowAndSSRF(t *testing.T) {
+	ts := newTestServer(nil)
+	defer ts.Close()
+
+	resp, err := http.Get(ts.URL + "/api/history?url=https://example.com&window=1y")
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("bad window status = %d, want 400", resp.StatusCode)
+	}
+
+	resp, err = http.Get(ts.URL + "/api/history?url=http://169.254.169.254/")
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("ssrf history status = %d, want 400", resp.StatusCode)
+	}
+
+	resp, err = http.Get(ts.URL + "/api/history")
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("missing url status = %d, want 400", resp.StatusCode)
 	}
 }
