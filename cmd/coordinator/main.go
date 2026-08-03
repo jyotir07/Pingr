@@ -11,8 +11,14 @@ import (
 func main() {
 	cfg := config.Load()
 
+	s, err := coordinator.New(cfg)
+	if err != nil {
+		log.Fatalf("start coordinator: %v", err)
+	}
+	defer s.Close()
+
 	log.Printf("coordinator listening on :%s (%s)", cfg.Port, cfg.Env)
-	if err := coordinator.New(cfg).ListenAndServe(); err != nil && err != http.ErrServerClosed {
+	if err := s.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
 }

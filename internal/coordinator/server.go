@@ -249,7 +249,7 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "ssrf_blocked", err.Error())
 		return
 	}
-	window, err := parseWindow(r.URL.Query().Get("window"))
+	window, windowName, err := parseWindow(r.URL.Query().Get("window"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_url", err.Error())
 		return
@@ -265,22 +265,22 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.URL = u.String()
-	h.Window = window.String()
+	h.Window = windowName
 	writeJSON(w, http.StatusOK, h)
 }
 
-// parseWindow accepts the plan's bucket names. window.String() renders them
-// back as the canonical form (e.g. 24h0m0s -> handled below).
-func parseWindow(s string) (time.Duration, error) {
+// parseWindow accepts the plan's bucket names and returns the matching
+// duration plus its canonical label.
+func parseWindow(s string) (time.Duration, string, error) {
 	switch s {
 	case "", "24h":
-		return 24 * time.Hour, nil
+		return 24 * time.Hour, "24h", nil
 	case "7d":
-		return 7 * 24 * time.Hour, nil
+		return 7 * 24 * time.Hour, "7d", nil
 	case "30d":
-		return 30 * 24 * time.Hour, nil
+		return 30 * 24 * time.Hour, "30d", nil
 	}
-	return 0, fmt.Errorf("window must be 24h, 7d, or 30d")
+	return 0, "", fmt.Errorf("window must be 24h, 7d, or 30d")
 }
 
 func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
