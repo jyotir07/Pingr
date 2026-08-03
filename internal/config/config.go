@@ -11,13 +11,17 @@ import (
 // Config is loaded from environment variables for both binaries. In dev
 // (PINGR_ENV=dev) it points at two local workers and no external stores.
 type Config struct {
-	Env             string
-	Port            string
-	Region          string
-	Workers         []string
-	ProbeTimeout    time.Duration
-	AllowedOrigins  []string
+	Env                   string
+	Port                  string
+	Region                string
+	Workers               []string
+	ProbeTimeout          time.Duration
+	AllowedOrigins        []string
 	AllowedOriginPatterns []string
+	DatabaseURL           string
+	RedisURL              string
+	LimitRPM              int
+	Burst                 int
 }
 
 func Load() Config {
@@ -28,8 +32,12 @@ func Load() Config {
 		Region:               getenv("FLY_REGION", getenv("PINGR_REGION", "local")),
 		Workers:              splitList(getenv("WORKER_HOSTS", "http://localhost:8081,http://localhost:8082")),
 		ProbeTimeout:         time.Duration(getenvInt("PINGR_PROBE_TIMEOUT_MS", 8000)) * time.Millisecond,
-		AllowedOrigins:       origins,
+		AllowedOrigins:        origins,
 		AllowedOriginPatterns: originPatterns(origins),
+		DatabaseURL:           getenv("DATABASE_URL", ""),
+		RedisURL:              getenv("REDIS_URL", ""),
+		LimitRPM:              getenvInt("LIMIT_RPM", 10),
+		Burst:                 getenvInt("BURST", 3),
 	}
 }
 
