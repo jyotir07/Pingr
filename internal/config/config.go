@@ -25,7 +25,7 @@ func Load() Config {
 	return Config{
 		Env:                  getenv("PINGR_ENV", "dev"),
 		Port:                 getenv("PINGR_PORT", "8080"),
-		Region:               getenv("PINGR_REGION", "local"),
+		Region:               getenv("FLY_REGION", getenv("PINGR_REGION", "local")),
 		Workers:              splitList(getenv("WORKER_HOSTS", "http://localhost:8081,http://localhost:8082")),
 		ProbeTimeout:         time.Duration(getenvInt("PINGR_PROBE_TIMEOUT_MS", 8000)) * time.Millisecond,
 		AllowedOrigins:       origins,
