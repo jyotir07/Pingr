@@ -1,0 +1,16 @@
+# Private app: no services section => not internet-exposed, reachable only
+# from other apps in the same org over the private network (.internal DNS).
+# One machine per region (iad, ams, sin) cloned from the primary deploy.
+app = "pingr-worker"
+primary_region = "iad"
+
+[build]
+  dockerfile = "worker.Dockerfile"
+
+[env]
+  PINGR_ENV = "prod"
+  PINGR_PORT = "8080"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
